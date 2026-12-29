@@ -4,12 +4,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toPng } from "html-to-image";
 import {
   AlertCircle,
+  ArrowDown,
   Camera,
   Check,
   CheckCircle2,
+  Moon,
   PenLine,
   Plus,
   Search,
+  Sun,
+  Sunrise,
+  Sunset,
   Trash2,
   TrendingUp,
   Wallet,
@@ -44,6 +49,10 @@ import {
   saveExpenses,
   setJustFixedBanner,
 } from "@/lib/storage";
+import { computeSunsetVars, getPhaseLabel } from "@/lib/sunset-theme";
+import Live3DScene from "./Live3DScene";
+import Tilt3DCard from "./Tilt3DCard";
+import FormulaInspector from "./FormulaInspector";
 import AnnotateModal from "./AnnotateModal";
 import LiveProgressDrawer from "./LiveProgressDrawer";
 import BugLabPopover from "./BugLabPopover";
@@ -74,6 +83,17 @@ export default function ExpenseDashboard() {
   const [bugFlags, setBugFlags] = useState<BugFlags>(DEFAULT_BUG_FLAGS);
   const [history, setHistory] = useState<BugHistoryEntry[]>([]);
 
+  // Scroll-driven sunset -> midnight state
+  const [scrollState, setScrollState] = useState(() => ({
+    progress: 0,
+    isDark: false,
+    starOpacity: 0,
+    sunTranslateY: 0,
+    sunScale: 1,
+    phase: "golden" as "golden" | "sunset" | "twilight" | "midnight",
+    phaseLabel: "Golden Hour",
+  }));
+
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<ExpenseCategory | "All">("All");
   const [showAddForm, setShowAddForm] = useState(false);
@@ -92,6 +112,26 @@ export default function ExpenseDashboard() {
     agentMode: string;
   } | null>(null);
 
+  // Apply scroll-interpolated CSS custom properties at 60fps
+  const applyScrollTheme = useCallback((progress: number) => {
+    const { vars, isDark, starOpacity, sunTranslateY, sunScale } =
+      computeSunsetVars(progress);
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(vars)) {
+      root.style.setProperty(k, v);
+    }
+    const { label, phase } = getPhaseLabel(progress);
+    setScrollState({
+      progress,
+      isDark,
+      starOpacity,
+      sunTranslateY,
+      sunScale,
+      phase,
+      phaseLabel: label,
+    });
+  }, []);
+
   useEffect(() => {
     setExpenses(loadExpenses());
     setBugFlags(loadBugFlags());
@@ -105,6 +145,57 @@ export default function ExpenseDashboard() {
       if (reloadTimerRef.current) clearInterval(reloadTimerRef.current);
     };
   }, []);
+
+  // Scroll listener for live Golden Hour -> Sunset -> Twilight -> Midnight morph
+  useEffect(() => {
+    if (!mounted) return;
+    let rafId = 0;
+
+    const update = () => {
+      const maxScroll = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      const p = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+      applyScrollTheme(p);
+    };
+
+    const onScroll = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [mounted, activeTab, applyScrollTheme]);
+
+  // Smooth scroll-reveal observer for each section band
+  useEffect(() => {
+    if (!mounted) return;
+    const els = Array.from(document.querySelectorAll(".reveal-card"));
+    if (els.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.1 }
+    );
+
+    els.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [mounted, activeTab]);
 
   useEffect(() => {
     if (!showAddForm) return;
@@ -198,10 +289,17 @@ export default function ExpenseDashboard() {
 
     try {
       await new Promise((r) => setTimeout(r, 60));
-      const dataUrl = await toPng(captureRootRef.current, {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const sy = window.scrollY;
+      const bgColor = scrollState.isDark ? "#0B0D1B" : "#FBE0C6";
+
+      // Capture the page then crop strictly to the CURRENT visible viewport
+      // so tall scroll pages appear crisp and widescreen inside the annotation modal.
+      const fullDataUrl = await toPng(captureRootRef.current, {
         cacheBust: true,
-        backgroundColor: "#F3F4F8",
-        pixelRatio: 1.25,
+        backgroundColor: bgColor,
+        pixelRatio: 1,
         filter: (node) => {
           if (node instanceof HTMLElement && node.dataset.excludeCapture === "true") {
             return false;
@@ -209,7 +307,38 @@ export default function ExpenseDashboard() {
           return true;
         },
       });
-      setCapturedScreenshot(dataUrl);
+
+      const croppedDataUrl = await new Promise<string>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const outW = Math.min(vw, img.naturalWidth || vw);
+          const outH = Math.min(vh, img.naturalHeight || vh);
+          canvas.width = outW;
+          canvas.height = outH;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(fullDataUrl);
+            return;
+          }
+          // Paint matching sky gradient fallback behind cropped area
+          const grad = ctx.createLinearGradient(0, 0, 0, outH);
+          grad.addColorStop(0, getComputedStyle(document.documentElement).getPropertyValue("--sky-top").trim() || bgColor);
+          grad.addColorStop(0.5, getComputedStyle(document.documentElement).getPropertyValue("--sky-mid").trim() || bgColor);
+          grad.addColorStop(1, getComputedStyle(document.documentElement).getPropertyValue("--sky-bot").trim() || bgColor);
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, outW, outH);
+
+          const maxSy = Math.max(0, img.naturalHeight - outH);
+          const cropY = Math.min(sy, maxSy);
+          ctx.drawImage(img, 0, cropY, outW, outH, 0, 0, outW, outH);
+          resolve(canvas.toDataURL("image/png"));
+        };
+        img.onerror = () => resolve(fullDataUrl);
+        img.src = fullDataUrl;
+      });
+
+      setCapturedScreenshot(croppedDataUrl);
     } catch (err) {
       console.error("Screenshot capture failed:", err);
       const fallback = document.createElement("canvas");
@@ -217,23 +346,26 @@ export default function ExpenseDashboard() {
       fallback.height = 560;
       const ctx = fallback.getContext("2d");
       if (ctx) {
-        ctx.fillStyle = "#F3F4F8";
+        const grad = ctx.createLinearGradient(0, 0, 0, 560);
+        grad.addColorStop(0, "#FDF4E8");
+        grad.addColorStop(0.55, "#DB8A80");
+        grad.addColorStop(1, "#181830");
+        ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 1000, 560);
-        ctx.fillStyle = "#0F172A";
-        ctx.font = "bold 24px sans-serif";
-        ctx.fillText("LedgerPulse — Expense Dashboard Snapshot", 48, 72);
-        ctx.fillStyle = "#475569";
-        ctx.font = "16px sans-serif";
-        ctx.fillText(`Subtotal: ${formatMoney(summary.subtotal)}`, 48, 130);
-        ctx.fillText(`True item sum: ${formatMoney(summary.trueSubtotal)}`, 48, 165);
-        ctx.fillText(`GST (10%): ${formatMoney(summary.taxAmount)}`, 48, 200);
-        ctx.fillText(`Grand total: ${formatMoney(summary.grandTotal)}`, 48, 235);
+        ctx.fillStyle = "#261814";
+        ctx.font = "600 28px Georgia, serif";
+        ctx.fillText("LedgerPulse — Snapshot", 48, 76);
+        ctx.font = "18px sans-serif";
+        ctx.fillText(`Subtotal: ${formatMoney(summary.subtotal)}`, 48, 140);
+        ctx.fillText(`True item sum: ${formatMoney(summary.trueSubtotal)}`, 48, 175);
+        ctx.fillText(`GST (10%): ${formatMoney(summary.taxAmount)}`, 48, 210);
+        ctx.fillText(`Grand total: ${formatMoney(summary.grandTotal)}`, 48, 245);
         ctx.fillText(
           `Remaining: ${formatMoney(summary.remaining, summary.currencySymbolForRemaining)}`,
           48,
-          270
+          280
         );
-        ctx.fillText(`Budget used: ${summary.displayBudgetUsedPct}%`, 48, 305);
+        ctx.fillText(`Budget used: ${summary.displayBudgetUsedPct}%`, 48, 315);
       }
       setCapturedScreenshot(fallback.toDataURL("image/png"));
     } finally {
@@ -260,9 +392,7 @@ export default function ExpenseDashboard() {
       }),
     });
 
-    if (!res.ok) {
-      throw new Error("Failed to send bug report");
-    }
+    if (!res.ok) throw new Error("Failed to send bug report");
 
     const data = (await res.json()) as {
       id: string;
@@ -367,9 +497,7 @@ export default function ExpenseDashboard() {
             reloadTimerRef.current = setInterval(() => {
               secs -= 1;
               setReloadCountdown(secs);
-              if (secs <= 0) {
-                triggerReload();
-              }
+              if (secs <= 0) triggerReload();
             }, 1000);
           }
         }
@@ -381,153 +509,220 @@ export default function ExpenseDashboard() {
 
   if (!mounted) {
     return (
-      <div className="bg-porcelain-canvas flex min-h-screen items-center justify-center">
-        <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-900 border-t-transparent" />
+      <div className="flex min-h-screen items-center justify-center bg-[#FDF4E8]">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#CC5838] border-t-transparent" />
       </div>
     );
   }
 
   const subtotalMismatch = summary.subtotal !== summary.trueSubtotal;
-  const gaugeRadius = 46;
+  const gaugeRadius = 48;
   const gaugeCirc = 2 * Math.PI * gaugeRadius;
   const gaugeClamped = Math.min(100, Math.max(0, summary.displayBudgetUsedPct));
   const gaugeOffset = gaugeCirc * (1 - gaugeClamped / 100);
-  const gaugeColor = bugFlags.flipBudgetPercent
-    ? "#EE728E"
-    : summary.displayBudgetUsedPct > 85
-      ? "#EE728E"
-      : summary.displayBudgetUsedPct > 65
-        ? "#F0A054"
-        : "#38B897";
+
+  const PhaseIcon =
+    scrollState.phase === "golden"
+      ? Sunrise
+      : scrollState.phase === "sunset"
+        ? Sun
+        : scrollState.phase === "twilight"
+          ? Sunset
+          : Moon;
 
   return (
-    <div
-      ref={captureRootRef}
-      className="bg-porcelain-canvas min-h-screen pb-28 text-slate-900"
-    >
-      {/* Floating Apple-Style Top Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-900/[0.05] bg-[#F3F4F8]/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-[70px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+    <div ref={captureRootRef} className="relative min-h-screen">
+      {/* Real-Time Interactive Mathematical 3D WebGL Sunset -> Midnight World */}
+      <Live3DScene
+        scrollProgress={scrollState.progress}
+        starOpacity={scrollState.starOpacity}
+        categoryShares={summary.categoryTotals.map((c) => c.sharePct / 100)}
+      />
+
+      {/* Scroll-Reactive Sticky Navbar */}
+      <header className="sun-nav-bar sticky top-0 z-30">
+        {/* Ultra-thin scroll progress hairline */}
+        <div
+          className="h-[2px] w-full transition-all duration-75"
+          style={{ backgroundColor: "var(--sun-track)" }}
+        >
+          <div
+            className="h-full"
+            style={{
+              width: `${Math.round(scrollState.progress * 100)}%`,
+              background: "var(--sun-accent)",
+            }}
+          />
+        </div>
+
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           {/* Brand */}
           <button
             type="button"
-            onClick={() => setActiveTab("overview")}
-            className="focus-ring flex items-center gap-3 rounded-2xl pr-2"
+            onClick={() => {
+              setActiveTab("overview");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            className="focus-ring flex items-center gap-2.5 rounded-full pr-2"
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-slate-900 text-white shadow-sm">
-              <Wallet className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
+            <img
+              src="/logo.png"
+              alt="LedgerPulse logo"
+              className="h-9 w-9 shrink-0 object-contain drop-shadow-sm"
+            />
+            <span
+              className="font-display text-lg font-semibold tracking-tight"
+              style={{ color: "var(--sun-text)" }}
+            >
+              LedgerPulse
             </span>
-            <div className="text-left leading-tight">
-              <div className="text-[15px] font-bold tracking-tight text-slate-900">
-                LedgerPulse
-              </div>
-              <div className="text-[11px] font-medium text-slate-500">
-                December 2026
-              </div>
-            </div>
           </button>
 
-          {/* Centered Floating Segmented Pill Nav */}
+          {/* Center Nav Pill */}
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center gap-1 rounded-full border border-slate-200/80 bg-white/80 p-1 shadow-pill backdrop-blur sm:flex"
+            className="hidden items-center gap-1 rounded-full p-1 sm:flex"
+            style={{
+              backgroundColor: "var(--sun-card)",
+              border: "1px solid var(--sun-border)",
+            }}
           >
             <button
               type="button"
               onClick={() => setActiveTab("overview")}
-              aria-current={activeTab === "overview" ? "page" : undefined}
-              className={`focus-ring rounded-full px-4 py-1.5 text-[13px] font-semibold transition-all ${
-                activeTab === "overview"
-                  ? "bg-slate-900 text-white shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              className="focus-ring rounded-full px-4 py-1.5 text-xs font-semibold transition-all"
+              style={{
+                backgroundColor:
+                  activeTab === "overview" ? "var(--sun-accent)" : "transparent",
+                color:
+                  activeTab === "overview"
+                    ? "var(--sun-accent-text)"
+                    : "var(--sun-muted)",
+              }}
             >
               Overview
             </button>
             <button
               type="button"
               onClick={() => setActiveTab("history")}
-              aria-current={activeTab === "history" ? "page" : undefined}
-              className={`focus-ring inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-all ${
-                activeTab === "history"
-                  ? "bg-slate-900 text-white shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              className="focus-ring inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all"
+              style={{
+                backgroundColor:
+                  activeTab === "history" ? "var(--sun-accent)" : "transparent",
+                color:
+                  activeTab === "history"
+                    ? "var(--sun-accent-text)"
+                    : "var(--sun-muted)",
+              }}
             >
-              <span>Fix history</span>
+              Fix History
               {history.length > 0 && (
-                <span
-                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums ${
-                    activeTab === "history"
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-200 text-slate-700"
-                  }`}
-                >
+                <span className="rounded-full bg-black/15 px-1.5 py-0.5 font-mono text-[10px] tabular-nums">
                   {history.length}
                 </span>
               )}
             </button>
           </nav>
 
-          {/* Right Controls */}
+          {/* Right Controls: Live Sky Phase + Bug Lab + Add */}
           <div className="flex items-center gap-2">
+            <span
+              className="hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold md:inline-flex"
+              style={{
+                backgroundColor: "var(--sun-card)",
+                border: "1px solid var(--sun-border)",
+                color: "var(--sun-muted)",
+              }}
+              title="Scroll down to transition from Golden Hour to Midnight"
+            >
+              <PhaseIcon
+                className="h-3.5 w-3.5"
+                style={{ color: "var(--sun-accent)" }}
+                aria-hidden="true"
+              />
+              {scrollState.phaseLabel}
+            </span>
+
             <BugLabPopover
               bugFlags={bugFlags}
               onToggleBug={handleToggleBug}
               onResetDemo={handleResetDemo}
+              isDark={scrollState.isDark}
             />
+
             <button
               type="button"
               onClick={() => setShowAddForm(true)}
-              className="focus-ring inline-flex h-10 items-center gap-1.5 rounded-full bg-slate-900 px-4 text-[13px] font-semibold text-white shadow-sm transition hover:bg-slate-800"
+              className="focus-ring sun-accent-btn inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Add</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
-        {/* Mobile Segmented Switch */}
-        <div className="mb-5 flex rounded-full border border-slate-200/80 bg-white p-1 shadow-pill sm:hidden">
+      {/* Main Content Foreground */}
+      <main className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        {/* Mobile Tab Switch */}
+        <div
+          className="mt-5 flex rounded-full p-1 sm:hidden"
+          style={{
+            backgroundColor: "var(--sun-card)",
+            border: "1px solid var(--sun-border)",
+          }}
+        >
           <button
             type="button"
             onClick={() => setActiveTab("overview")}
-            className={`focus-ring flex-1 rounded-full py-2 text-xs font-semibold transition ${
-              activeTab === "overview"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600"
-            }`}
+            className="focus-ring flex-1 rounded-full py-2 text-xs font-semibold"
+            style={{
+              backgroundColor:
+                activeTab === "overview" ? "var(--sun-accent)" : "transparent",
+              color:
+                activeTab === "overview"
+                  ? "var(--sun-accent-text)"
+                  : "var(--sun-muted)",
+            }}
           >
             Overview
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("history")}
-            className={`focus-ring flex-1 rounded-full py-2 text-xs font-semibold transition ${
-              activeTab === "history"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600"
-            }`}
+            className="focus-ring flex-1 rounded-full py-2 text-xs font-semibold"
+            style={{
+              backgroundColor:
+                activeTab === "history" ? "var(--sun-accent)" : "transparent",
+              color:
+                activeTab === "history"
+                  ? "var(--sun-accent-text)"
+                  : "var(--sun-muted)",
+            }}
           >
-            Fix history ({history.length})
+            Fix History ({history.length})
           </button>
         </div>
 
-        {/* Post-Reload Confirmation Toast Card */}
+        {/* Post-Reload Confirmation Banner */}
         {justFixedBanner && (
-          <div className="mb-5 flex items-start justify-between gap-4 rounded-[22px] border border-[#C2EADA] bg-[#E9F7F2] px-5 py-4 shadow-sm animate-pop-in">
+          <div className="sun-glass mt-6 flex items-start justify-between gap-4 rounded-3xl px-5 py-4 animate-pop-in">
             <div className="flex items-start gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#38B897] text-white">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2D7A5E] text-white">
                 <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
               </span>
               <div>
-                <div className="text-sm font-bold text-[#0D4A3B]">
+                <div
+                  className="font-display text-sm font-semibold"
+                  style={{ color: "var(--sun-text)" }}
+                >
                   Bug fixed &amp; page reloaded — {justFixedBanner.patchedCount}{" "}
                   issue{justFixedBanner.patchedCount > 1 ? "s" : ""} resolved
                 </div>
-                <p className="mt-0.5 text-xs leading-relaxed text-[#0F6954]">
+                <p
+                  className="mt-0.5 text-xs leading-relaxed"
+                  style={{ color: "var(--sun-muted)" }}
+                >
                   {justFixedBanner.explanation}
                 </p>
               </div>
@@ -535,7 +730,7 @@ export default function ExpenseDashboard() {
             <button
               type="button"
               onClick={() => setJustFixedBannerState(null)}
-              className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#0F6954] hover:bg-[#D3EFE4]"
+              className="focus-ring rounded-full p-1.5 opacity-70 hover:opacity-100"
               aria-label="Dismiss banner"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -544,290 +739,377 @@ export default function ExpenseDashboard() {
         )}
 
         {activeTab === "overview" ? (
-          <div className="space-y-6">
-            {/* Hero Apple-Card Inspired Bento Grid */}
-            <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              {/* Signature Satin Titanium Wallet Card (6 cols) */}
-              <div className="titanium-card relative flex flex-col justify-between overflow-hidden rounded-[28px] p-6 text-white sm:p-7 lg:col-span-6">
-                {/* Top row: Card chip + Status */}
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    {/* Subtle Metallic Card Chip */}
-                    <svg
-                      width="36"
-                      height="26"
-                      viewBox="0 0 36 26"
-                      fill="none"
-                      aria-hidden="true"
-                      className="opacity-85"
-                    >
-                      <rect
-                        x="0.75"
-                        y="0.75"
-                        width="34.5"
-                        height="24.5"
-                        rx="5.25"
-                        fill="rgba(255,255,255,0.08)"
-                        stroke="rgba(255,255,255,0.28)"
-                        strokeWidth="1.2"
-                      />
-                      <line x1="0.75" y1="9" x2="35.25" y2="9" stroke="rgba(255,255,255,0.2)" />
-                      <line x1="0.75" y1="17" x2="35.25" y2="17" stroke="rgba(255,255,255,0.2)" />
-                      <line x1="12" y1="0.75" x2="12" y2="25.25" stroke="rgba(255,255,255,0.2)" />
-                      <line x1="24" y1="0.75" x2="24" y2="25.25" stroke="rgba(255,255,255,0.2)" />
-                    </svg>
-                    <div>
-                      <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
-                        Grand Total
-                      </div>
-                      <div className="text-xs font-medium text-slate-300">
-                        Incl. {TAX_RATE * 100}% GST
-                      </div>
-                    </div>
-                  </div>
-
-                  {activeBugCount === 0 ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      All clear
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleReportBugClick}
-                      className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-400/15 px-3 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-400/25"
-                    >
-                      <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                      {activeBugCount} bug{activeBugCount > 1 ? "s" : ""} active
-                    </button>
-                  )}
-                </div>
-
-                {/* Big Hero Spend Number */}
-                <div className="my-7">
-                  <div className="text-4xl font-extrabold tracking-tight text-white tabular-nums sm:text-[52px] sm:leading-none">
-                    {formatMoney(summary.grandTotal)}
-                  </div>
-                </div>
-
-                {/* Formula Translucent Sub-Pills */}
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div
-                    className={`rounded-2xl border px-3.5 py-2.5 ${
-                      subtotalMismatch
-                        ? "border-rose-300/40 bg-rose-400/15"
-                        : "border-white/10 bg-white/[0.06]"
-                    }`}
-                  >
-                    <div className="text-[11px] text-slate-300/80">Subtotal</div>
-                    <div
-                      className={`mt-0.5 text-sm font-bold tabular-nums ${
-                        subtotalMismatch ? "text-rose-200" : "text-white"
-                      }`}
-                    >
-                      {formatMoney(summary.subtotal)}
-                    </div>
-                  </div>
-
-                  <div
-                    className={`rounded-2xl border px-3.5 py-2.5 ${
-                      bugFlags.invertTaxSign
-                        ? "border-rose-300/40 bg-rose-400/15"
-                        : "border-white/10 bg-white/[0.06]"
-                    }`}
-                  >
-                    <div className="text-[11px] text-slate-300/80">
-                      GST ({TAX_RATE * 100}%)
-                    </div>
-                    <div
-                      className={`mt-0.5 text-sm font-bold tabular-nums ${
-                        bugFlags.invertTaxSign ? "text-rose-200" : "text-white"
-                      }`}
-                    >
-                      {bugFlags.invertTaxSign ? "−" : "+"}
-                      {formatMoney(summary.taxAmount)}
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5">
-                    <div className="text-[11px] text-slate-300/80">Item Sum</div>
-                    <div className="mt-0.5 text-sm font-bold text-emerald-300 tabular-nums">
-                      {formatMoney(summary.trueSubtotal)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Middle Stacked Ceramic Tiles (3 cols) */}
-              <div className="flex flex-col gap-4 lg:col-span-3">
-                <div
-                  className={`bento-tile bento-tile-hover flex flex-1 flex-col justify-between rounded-[26px] p-5 ${
-                    bugFlags.wrongCurrencySymbol
-                      ? "!border-[#F9CDD7] !bg-[#FFF7F8]"
-                      : ""
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">
-                      Remaining
-                    </span>
-                    <span
-                      className={`flex h-9 w-9 items-center justify-center rounded-2xl ${
-                        bugFlags.wrongCurrencySymbol
-                          ? "bg-[#FFF0F3] text-[#9E2A44]"
-                          : "bg-[#E9F7F2] text-[#0F6954]"
-                      }`}
-                    >
-                      <TrendingUp className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                  </div>
-                  <div className="mt-4">
-                    <div
-                      className={`text-2xl font-extrabold tracking-tight tabular-nums ${
-                        bugFlags.wrongCurrencySymbol || summary.remaining < 0
-                          ? "text-[#9E2A44]"
-                          : "text-slate-900"
-                      }`}
-                    >
-                      {formatMoney(
-                        summary.remaining,
-                        summary.currencySymbolForRemaining
-                      )}
-                    </div>
-                    <div className="mt-1 text-xs font-medium text-slate-500">
-                      {bugFlags.wrongCurrencySymbol
-                        ? "Wrong currency symbol"
-                        : summary.remaining < 0
-                          ? "Over monthly cap"
-                          : "Left to spend"}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bento-tile bento-tile-hover flex flex-1 flex-col justify-between rounded-[26px] p-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">
-                      Monthly Budget
-                    </span>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#ECF5FF] text-[#1B578F]">
-                      <Wallet className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                  </div>
-                  <div className="mt-4">
-                    <div className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-                      {formatMoney(MONTHLY_BUDGET)}
-                    </div>
-                    <div className="mt-1 text-xs font-medium text-slate-500 tabular-nums">
-                      {summary.expenseCount} items · avg {formatMoney(avgExpense)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Budget Gauge Ceramic Tile (3 cols) */}
+          <div>
+            {/* BAND 1 — GOLDEN HOUR: Scenic Atmospheric Hero */}
+            <section className="flex min-h-[76vh] flex-col items-center justify-center py-16 text-center sm:py-24">
               <div
-                className={`bento-tile bento-tile-hover flex flex-col items-center justify-between rounded-[26px] p-6 text-center lg:col-span-3 ${
-                  bugFlags.flipBudgetPercent
-                    ? "!border-[#F9CDD7] !bg-[#FFF7F8]"
-                    : ""
-                }`}
+                className="inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold backdrop-blur-md"
+                style={{
+                  backgroundColor: "var(--sun-card)",
+                  border: "1px solid var(--sun-border)",
+                  color: "var(--sun-muted)",
+                }}
               >
-                <div className="flex w-full items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500">
-                    Budget Used
-                  </span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                      bugFlags.flipBudgetPercent
-                        ? "bg-[#FFF0F3] text-[#9E2A44]"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {bugFlags.flipBudgetPercent ? "Inverted" : "Dec"}
-                  </span>
-                </div>
-
-                <div className="relative my-3 h-32 w-32">
-                  <svg
-                    viewBox="0 0 112 112"
-                    className="h-full w-full -rotate-90"
-                    role="img"
-                    aria-label={`Budget used ${summary.displayBudgetUsedPct} percent`}
-                  >
-                    <circle
-                      cx="56"
-                      cy="56"
-                      r={gaugeRadius}
-                      fill="none"
-                      stroke="#EEF1F6"
-                      strokeWidth="11"
+                {activeBugCount === 0 ? (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[#2D7A5E]" aria-hidden="true" />
+                    December 2026 · All calculations verified
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle
+                      className="h-3.5 w-3.5"
+                      style={{ color: "var(--sun-accent)" }}
+                      aria-hidden="true"
                     />
-                    <circle
-                      cx="56"
-                      cy="56"
-                      r={gaugeRadius}
-                      fill="none"
-                      stroke={gaugeColor}
-                      strokeWidth="11"
-                      strokeLinecap="round"
-                      strokeDasharray={gaugeCirc}
-                      strokeDashoffset={gaugeOffset}
-                      className="transition-all duration-500"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-                      {summary.displayBudgetUsedPct}%
-                    </span>
-                    <span className="text-[11px] font-medium text-slate-400">
-                      used
-                    </span>
-                  </div>
-                </div>
+                    December 2026 · {activeBugCount} active calculation{" "}
+                    {activeBugCount === 1 ? "bug" : "bugs"}
+                  </>
+                )}
+              </div>
 
-                <div className="text-xs font-medium text-slate-500 tabular-nums">
-                  {summary.topCategory
-                    ? `Top: ${summary.topCategory}`
-                    : "No spending yet"}
-                </div>
+              <h1
+                className="mt-6 font-display text-5xl font-semibold tracking-tight tabular-nums sm:text-7xl lg:text-[84px] lg:leading-[1.02]"
+                style={{ color: "var(--sun-text)" }}
+              >
+                {formatMoney(summary.grandTotal)}
+              </h1>
+
+              <p
+                className="mt-3 max-w-xl text-sm font-medium sm:text-base"
+                style={{ color: "var(--sun-muted)" }}
+              >
+                Grand total including {TAX_RATE * 100}% GST across{" "}
+                {summary.expenseCount} recorded expenses. Scroll down as the sun sets into your midnight ledger.
+              </p>
+
+              {/* Inline Transparent Calculation Pills */}
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5 text-xs font-semibold tabular-nums sm:text-[13px]">
+                <span
+                  className="sun-glass rounded-full px-4 py-2"
+                  style={{
+                    color: subtotalMismatch ? "#9E241C" : "var(--sun-text)",
+                    borderColor: subtotalMismatch
+                      ? "rgba(200, 62, 52, 0.5)"
+                      : "var(--sun-border)",
+                  }}
+                >
+                  Subtotal: {formatMoney(summary.subtotal)}
+                </span>
+                <span
+                  className="sun-glass rounded-full px-4 py-2"
+                  style={{
+                    color: bugFlags.invertTaxSign ? "#9E241C" : "var(--sun-text)",
+                    borderColor: bugFlags.invertTaxSign
+                      ? "rgba(200, 62, 52, 0.5)"
+                      : "var(--sun-border)",
+                  }}
+                >
+                  GST ({TAX_RATE * 100}%): {bugFlags.invertTaxSign ? "−" : "+"}
+                  {formatMoney(summary.taxAmount)}
+                </span>
+                <span
+                  className="sun-glass rounded-full px-4 py-2"
+                  style={{ color: "var(--sun-text)" }}
+                >
+                  Item Sum: {formatMoney(summary.trueSubtotal)}
+                </span>
+              </div>
+
+              {/* Hero CTAs */}
+              <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleReportBugClick}
+                  className="focus-ring sun-accent-btn inline-flex h-12 items-center gap-2 rounded-full px-6 text-sm font-semibold"
+                >
+                  <PenLine className="h-4 w-4" aria-hidden="true" />
+                  Report a bug
+                </button>
+                <a
+                  href="#horizon-overview"
+                  className="focus-ring sun-glass inline-flex h-12 items-center gap-2 rounded-full px-6 text-sm font-semibold"
+                  style={{ color: "var(--sun-text)" }}
+                >
+                  Explore dusk ledger
+                  <ArrowDown className="h-4 w-4 animate-float-slow" aria-hidden="true" />
+                </a>
               </div>
             </section>
 
-            {/* Lower Bento Content Grid */}
-            <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              {/* Transactions Tile (8 cols) */}
-              <div className="bento-tile overflow-hidden rounded-[28px] lg:col-span-8">
-                <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            {/* BAND 2 — SUNSET GLOW: Horizon KPI Cards */}
+            <section id="horizon-overview" className="py-16 sm:py-24">
+              <div className="reveal-card mb-8 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <div
+                    className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em]"
+                    style={{ color: "var(--sun-accent)" }}
+                  >
+                    Chapter 01 · Sunset
+                  </div>
+                  <h2
+                    className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl"
+                    style={{ color: "var(--sun-text)" }}
+                  >
+                    Budget at a glance
+                  </h2>
+                </div>
+                <p
+                  className="max-w-sm text-sm"
+                  style={{ color: "var(--sun-muted)" }}
+                >
+                  Live calculations synced directly to{" "}
+                  <code className="rounded bg-black/10 px-1.5 py-0.5 font-mono text-xs">
+                    calc-engine.ts
+                  </code>
+                  .
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+                {/* Remaining Balance */}
+                <Tilt3DCard
+                  maxTilt={7}
+                  className="reveal-card sun-glass flex flex-col justify-between rounded-[28px] p-7"
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className="text-xs font-semibold uppercase tracking-wider"
+                      style={{ color: "var(--sun-muted)" }}
+                    >
+                      Remaining
+                    </span>
+                    <TrendingUp
+                      className="h-4 w-4"
+                      style={{ color: "var(--sun-accent)" }}
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div
+                    className="mt-8 font-display text-4xl font-semibold tracking-tight tabular-nums"
+                    style={{
+                      color: bugFlags.wrongCurrencySymbol
+                        ? "#C03228"
+                        : "var(--sun-text)",
+                    }}
+                  >
+                    {formatMoney(
+                      summary.remaining,
+                      summary.currencySymbolForRemaining
+                    )}
+                  </div>
+                  <p
+                    className="mt-2 text-xs font-medium"
+                    style={{ color: "var(--sun-muted)" }}
+                  >
+                    {bugFlags.wrongCurrencySymbol
+                      ? "Currency symbol bug detected ($ instead of ₹)"
+                      : summary.remaining < 0
+                        ? "Spending exceeded monthly budget"
+                        : "Still available inside this month's cap"}
+                  </p>
+                </Tilt3DCard>
+
+                {/* Monthly Budget */}
+                <Tilt3DCard
+                  maxTilt={7}
+                  className="reveal-card sun-glass flex flex-col justify-between rounded-[28px] p-7"
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className="text-xs font-semibold uppercase tracking-wider"
+                      style={{ color: "var(--sun-muted)" }}
+                    >
+                      Monthly Cap
+                    </span>
+                    <Wallet
+                      className="h-4 w-4"
+                      style={{ color: "var(--sun-accent)" }}
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div
+                    className="mt-8 font-display text-4xl font-semibold tracking-tight tabular-nums"
+                    style={{ color: "var(--sun-text)" }}
+                  >
+                    {formatMoney(MONTHLY_BUDGET)}
+                  </div>
+                  <p
+                    className="mt-2 text-xs font-medium tabular-nums"
+                    style={{ color: "var(--sun-muted)" }}
+                  >
+                    {summary.expenseCount} items · avg {formatMoney(avgExpense)} per entry
+                  </p>
+                </Tilt3DCard>
+
+                {/* Budget Used Radial Gauge */}
+                <Tilt3DCard
+                  maxTilt={7}
+                  className="reveal-card sun-glass flex items-center justify-between gap-4 rounded-[28px] p-7"
+                >
                   <div>
-                    <h2 className="text-base font-bold tracking-tight text-slate-900">
-                      Expenses
-                    </h2>
-                    <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                      {filteredExpenses.length} recorded · true sum{" "}
-                      <span className="font-semibold text-slate-800">
-                        {formatMoney(summary.trueSubtotal)}
-                      </span>
+                    <span
+                      className="text-xs font-semibold uppercase tracking-wider"
+                      style={{ color: "var(--sun-muted)" }}
+                    >
+                      Budget Used
+                    </span>
+                    <div
+                      className="mt-4 font-display text-4xl font-semibold tracking-tight tabular-nums"
+                      style={{
+                        color: bugFlags.flipBudgetPercent
+                          ? "#C03228"
+                          : "var(--sun-text)",
+                      }}
+                    >
+                      {summary.displayBudgetUsedPct}%
+                    </div>
+                    <p
+                      className="mt-1.5 text-xs font-medium"
+                      style={{ color: "var(--sun-muted)" }}
+                    >
+                      {bugFlags.flipBudgetPercent
+                        ? "Inverted formula bug active"
+                        : summary.topCategory
+                          ? `Top: ${summary.topCategory}`
+                          : "Healthy pacing"}
                     </p>
                   </div>
 
-                  <div className="relative">
-                    <Search
-                      className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search..."
-                      aria-label="Search expenses"
-                      className="focus-ring h-9 w-full rounded-full border border-slate-200/80 bg-[#F6F8FB] pl-9 pr-4 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white sm:w-52"
-                    />
+                  <div className="relative h-28 w-28 shrink-0">
+                    <svg
+                      viewBox="0 0 116 116"
+                      className="h-full w-full -rotate-90"
+                      role="img"
+                      aria-label={`Budget used ${summary.displayBudgetUsedPct} percent`}
+                    >
+                      <circle
+                        cx="58"
+                        cy="58"
+                        r={gaugeRadius}
+                        fill="none"
+                        stroke="var(--sun-track)"
+                        strokeWidth="10"
+                      />
+                      <circle
+                        cx="58"
+                        cy="58"
+                        r={gaugeRadius}
+                        fill="none"
+                        stroke="var(--sun-accent)"
+                        strokeWidth="10"
+                        strokeLinecap="round"
+                        strokeDasharray={gaugeCirc}
+                        strokeDashoffset={gaugeOffset}
+                        className="transition-all duration-500"
+                      />
+                    </svg>
+                    <div
+                      className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-xs font-semibold tabular-nums"
+                      style={{ color: "var(--sun-muted)" }}
+                    >
+                      {summary.displayBudgetUsedPct}%
+                    </div>
                   </div>
+                </Tilt3DCard>
+              </div>
+            </section>
+
+            {/* LIVE CALCULATION ENGINE & FORMULA INSPECTOR */}
+            <section id="logic-engine" className="py-12 sm:py-16">
+              <FormulaInspector
+                summary={summary}
+                bugFlags={bugFlags}
+                onReportBug={handleReportBugClick}
+              />
+            </section>
+
+            {/* BAND 3 — ROSE DUSK: Spending Spectrum */}
+            <section className="py-16 sm:py-24">
+              <Tilt3DCard
+                maxTilt={3.5}
+                className="reveal-card sun-glass rounded-[32px] p-7 sm:p-10"
+              >
+                <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <div
+                      className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em]"
+                      style={{ color: "var(--sun-accent)" }}
+                    >
+                      Chapter 02 · Dusk
+                    </div>
+                    <h2
+                      className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl"
+                      style={{ color: "var(--sun-text)" }}
+                    >
+                      Where the money flows
+                    </h2>
+                  </div>
+                  <span
+                    className="rounded-full px-3.5 py-1.5 text-xs font-semibold tabular-nums"
+                    style={{
+                      backgroundColor: "var(--sun-accent-soft)",
+                      color: "var(--sun-text)",
+                    }}
+                  >
+                    Line-item sum: {formatMoney(summary.trueSubtotal)}
+                  </span>
                 </div>
 
-                {/* Soft Capsule Filter Pills */}
-                <div className="flex gap-1.5 overflow-x-auto border-b border-slate-100 bg-[#FAFBFD] px-5 py-3 sm:px-6">
+                <CategoryDonutChart
+                  categories={summary.categoryTotals}
+                  trueSubtotal={summary.trueSubtotal}
+                  isDark={scrollState.isDark}
+                />
+              </Tilt3DCard>
+            </section>
+
+            {/* BAND 4 — TWILIGHT: Full Expense Ledger */}
+            <section id="ledger" className="py-16 sm:py-24">
+              <div className="reveal-card mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <div
+                    className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em]"
+                    style={{ color: "var(--sun-accent)" }}
+                  >
+                    Chapter 03 · Twilight
+                  </div>
+                  <h2
+                    className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl"
+                    style={{ color: "var(--sun-text)" }}
+                  >
+                    Your expense ledger
+                  </h2>
+                </div>
+
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+                    style={{ color: "var(--sun-muted)" }}
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search ledger..."
+                    aria-label="Search expenses"
+                    className="focus-ring h-10 w-full rounded-full pl-9 pr-4 text-xs font-medium backdrop-blur-md sm:w-60"
+                    style={{
+                      backgroundColor: "var(--sun-input)",
+                      border: "1px solid var(--sun-border)",
+                      color: "var(--sun-text)",
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="reveal-card sun-glass overflow-hidden rounded-[32px]">
+                {/* Category Filter Pills */}
+                <div
+                  className="flex gap-1.5 overflow-x-auto border-b px-5 py-3.5 sm:px-7"
+                  style={{ borderColor: "var(--sun-divider)" }}
+                >
                   {(["All", ...ALL_CATEGORIES] as const).map((cat) => {
                     const active = selectedCategory === cat;
                     return (
@@ -835,11 +1117,18 @@ export default function ExpenseDashboard() {
                         key={cat}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`focus-ring whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                          active
-                            ? "bg-slate-900 text-white shadow-sm"
-                            : "bg-white text-slate-600 ring-1 ring-slate-200/80 hover:bg-slate-50 hover:text-slate-900"
-                        }`}
+                        className="focus-ring whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all"
+                        style={{
+                          backgroundColor: active
+                            ? "var(--sun-accent)"
+                            : "transparent",
+                          color: active
+                            ? "var(--sun-accent-text)"
+                            : "var(--sun-muted)",
+                          border: active
+                            ? "1px solid transparent"
+                            : "1px solid var(--sun-border)",
+                        }}
                       >
                         {cat}
                       </button>
@@ -847,10 +1136,16 @@ export default function ExpenseDashboard() {
                   })}
                 </div>
 
-                {/* Wallet-Style Icon Rows */}
-                <div className="divide-y divide-slate-100 px-2 py-1 sm:px-3">
+                {/* Rows */}
+                <div
+                  className="divide-y px-3 py-1 sm:px-5"
+                  style={{ borderColor: "var(--sun-divider)" }}
+                >
                   {filteredExpenses.length === 0 ? (
-                    <div className="py-16 text-center text-xs font-medium text-slate-400">
+                    <div
+                      className="py-16 text-center text-sm"
+                      style={{ color: "var(--sun-muted)" }}
+                    >
                       No expenses match your filter.
                     </div>
                   ) : (
@@ -860,43 +1155,62 @@ export default function ExpenseDashboard() {
                       return (
                         <div
                           key={exp.id}
-                          className="group flex items-center justify-between gap-4 rounded-2xl px-3 py-3.5 transition-colors hover:bg-[#F7F9FC]"
+                          className="group flex items-center justify-between gap-4 rounded-2xl px-3 py-4 transition-colors hover:bg-black/[0.04]"
+                          style={{ borderColor: "var(--sun-divider)" }}
                         >
                           <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                            <CategoryIcon category={exp.category} />
+                            <CategoryIcon
+                              category={exp.category}
+                              isDark={scrollState.isDark}
+                            />
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate text-sm font-semibold text-slate-900">
+                                <span
+                                  className="truncate text-sm font-semibold"
+                                  style={{ color: "var(--sun-text)" }}
+                                >
                                   {exp.title}
                                 </span>
                                 {isFoodBug && (
-                                  <span className="rounded-full border border-[#FADBB8] bg-[#FFF4E8] px-2 py-0.5 text-[10px] font-bold text-[#9A5410]">
+                                  <span
+                                    className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    style={{
+                                      backgroundColor: "var(--sun-accent-soft)",
+                                      color: "var(--sun-accent)",
+                                    }}
+                                  >
                                     2× counted
                                   </span>
                                 )}
                               </div>
-                              <div className="mt-0.5 text-xs text-slate-500">
-                                <span>{exp.category}</span>
-                                <span className="mx-1.5 text-slate-300">·</span>
+                              <div
+                                className="mt-0.5 text-xs"
+                                style={{ color: "var(--sun-muted)" }}
+                              >
+                                {exp.category} ·{" "}
                                 <span className="tabular-nums">{exp.date}</span>
-                                {exp.note && (
-                                  <span className="hidden text-slate-400 sm:inline">
+                                {exp.note ? (
+                                  <span className="hidden sm:inline">
                                     {" "}
                                     · {exp.note}
                                   </span>
-                                )}
+                                ) : null}
                               </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-slate-900 tabular-nums">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className="font-display text-base font-semibold tabular-nums"
+                              style={{ color: "var(--sun-text)" }}
+                            >
                               {formatMoney(exp.amount)}
                             </span>
                             <button
                               type="button"
                               onClick={() => handleDeleteExpense(exp.id)}
-                              className="focus-ring flex h-8 w-8 items-center justify-center rounded-full text-slate-400 opacity-70 transition hover:bg-[#FFF0F3] hover:text-[#9E2A44] group-hover:opacity-100 sm:opacity-0 sm:focus-visible:opacity-100"
+                              className="focus-ring flex h-8 w-8 items-center justify-center rounded-full opacity-60 transition hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100 sm:opacity-0 sm:focus-visible:opacity-100"
+                              style={{ color: "var(--sun-muted)" }}
                               aria-label={`Delete ${exp.title}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -908,100 +1222,177 @@ export default function ExpenseDashboard() {
                   )}
                 </div>
               </div>
+            </section>
 
-              {/* Right Column: Category Ring + Loop Card (4 cols) */}
-              <div className="flex flex-col gap-5 lg:col-span-4">
-                <div className="bento-tile rounded-[28px] p-6">
-                  <div className="mb-3 flex items-center justify-between">
-                    <h2 className="text-base font-bold tracking-tight text-slate-900">
-                      Spending
-                    </h2>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
-                      By category
-                    </span>
-                  </div>
-                  <CategoryDonutChart
-                    categories={summary.categoryTotals}
-                    trueSubtotal={summary.trueSubtotal}
-                  />
+            {/* BAND 5 — MIDNIGHT STARLIGHT: Self-Healing Finale */}
+            <section className="pb-32 pt-16 sm:pt-24">
+              <div className="reveal-card sun-glass rounded-[36px] p-8 text-center sm:p-14">
+                <div
+                  className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em]"
+                  style={{ color: "var(--sun-accent)" }}
+                >
+                  Chapter 04 · Midnight
+                </div>
+                <h2
+                  className="mx-auto mt-3 max-w-2xl font-display text-3xl font-semibold tracking-tight sm:text-5xl"
+                  style={{ color: "var(--sun-text)" }}
+                >
+                  Spot a bug in the dark? Watch it heal itself.
+                </h2>
+                <p
+                  className="mx-auto mt-4 max-w-xl text-sm leading-relaxed sm:text-base"
+                  style={{ color: "var(--sun-muted)" }}
+                >
+                  Every screenshot you mark flows straight to the server agent, patches the calculation engine, and reloads the page clean.
+                </p>
+
+                <div className="mt-10 grid grid-cols-1 gap-4 text-left sm:grid-cols-2 lg:grid-cols-4">
+                  {[
+                    {
+                      num: "01",
+                      title: "Report",
+                      desc: "Take a live screenshot at any scroll depth.",
+                    },
+                    {
+                      num: "02",
+                      title: "Mark",
+                      desc: "Draw directly over the broken number or label.",
+                    },
+                    {
+                      num: "03",
+                      title: "Watch",
+                      desc: "Track waiting → working → fixed live with diff.",
+                    },
+                    {
+                      num: "04",
+                      title: "Reload",
+                      desc: "Auto-reloads once verified so the bug is gone.",
+                    },
+                  ].map((s) => (
+                    <Tilt3DCard
+                      key={s.num}
+                      maxTilt={8}
+                      className="rounded-3xl border p-5"
+                      baseStyle={{
+                        borderColor: "var(--sun-border)",
+                        backgroundColor: "rgba(255,255,255,0.03)",
+                      }}
+                    >
+                      <span
+                        className="font-mono text-xs font-bold"
+                        style={{ color: "var(--sun-accent)" }}
+                      >
+                        {s.num}
+                      </span>
+                      <div
+                        className="mt-3 font-display text-lg font-semibold"
+                        style={{ color: "var(--sun-text)" }}
+                      >
+                        {s.title}
+                      </div>
+                      <p
+                        className="mt-1 text-xs leading-relaxed"
+                        style={{ color: "var(--sun-muted)" }}
+                      >
+                        {s.desc}
+                      </p>
+                    </Tilt3DCard>
+                  ))}
                 </div>
 
-                {/* Friendly Self-Healing Card */}
-                <div className="bento-tile rounded-[28px] p-6">
-                  <h3 className="text-sm font-bold tracking-tight text-slate-900">
-                    How fixing works
-                  </h3>
-                  <div className="mt-4 grid grid-cols-2 gap-2.5">
-                    {[
-                      { num: "01", label: "Report", bg: "bg-[#ECF5FF] text-[#1B578F]" },
-                      { num: "02", label: "Mark", bg: "bg-[#FFF4E8] text-[#9A5410]" },
-                      { num: "03", label: "Watch", bg: "bg-[#F3EEFF] text-[#583D94]" },
-                      { num: "04", label: "Reload", bg: "bg-[#E9F7F2] text-[#0F6954]" },
-                    ].map((item) => (
-                      <div
-                        key={item.num}
-                        className="rounded-2xl border border-slate-100 bg-[#FAFBFD] p-3"
-                      >
-                        <span
-                          className={`inline-flex rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold ${item.bg}`}
-                        >
-                          {item.num}
-                        </span>
-                        <div className="mt-2 text-xs font-bold text-slate-800">
-                          {item.label}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleReportBugClick}
+                    className="focus-ring sun-accent-btn inline-flex h-12 items-center gap-2 rounded-full px-7 text-sm font-semibold"
+                  >
+                    <PenLine className="h-4 w-4" aria-hidden="true" />
+                    Capture &amp; report now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                    className="focus-ring inline-flex h-12 items-center rounded-full px-6 text-sm font-semibold transition hover:opacity-80"
+                    style={{
+                      border: "1px solid var(--sun-border)",
+                      color: "var(--sun-text)",
+                    }}
+                  >
+                    Back to Golden Hour
+                  </button>
                 </div>
               </div>
             </section>
           </div>
         ) : (
-          /* Fix History View */
-          <section className="space-y-5 animate-pop-in">
-            <div>
-              <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          /* Fix History Page */
+          <section className="min-h-[80vh] py-12 animate-pop-in">
+            <div className="mb-8">
+              <div
+                className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em]"
+                style={{ color: "var(--sun-accent)" }}
+              >
+                Audit Log
+              </div>
+              <h1
+                className="mt-2 font-display text-4xl font-semibold tracking-tight"
+                style={{ color: "var(--sun-text)" }}
+              >
                 Fix history
               </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Every annotated bug report, explanation, and code patch applied to the ledger.
+              <p
+                className="mt-2 text-sm"
+                style={{ color: "var(--sun-muted)" }}
+              >
+                Every annotated bug report sent to the agent, with screenshots, explanations, and diffs.
               </p>
             </div>
 
             {history.length === 0 ? (
-              <div className="bento-tile rounded-[28px] px-6 py-20 text-center">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+              <div className="sun-glass rounded-[32px] px-6 py-20 text-center">
+                <div
+                  className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl"
+                  style={{
+                    backgroundColor: "var(--sun-accent-soft)",
+                    color: "var(--sun-accent)",
+                  }}
+                >
                   <PenLine className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <div className="mt-4 text-base font-bold text-slate-900">
+                <div
+                  className="mt-4 font-display text-xl font-semibold"
+                  style={{ color: "var(--sun-text)" }}
+                >
                   No reports yet
                 </div>
-                <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
-                  Head back to Overview and tap{" "}
-                  <strong className="font-semibold text-slate-800">
+                <p
+                  className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed"
+                  style={{ color: "var(--sun-muted)" }}
+                >
+                  Switch to Overview and click{" "}
+                  <strong style={{ color: "var(--sun-text)" }}>
                     Report a bug
                   </strong>{" "}
-                  to capture a screenshot and watch the agent fix it.
+                  to capture a screenshot and run your first self-healing fix.
                 </p>
                 <button
                   type="button"
                   onClick={() => setActiveTab("overview")}
-                  className="focus-ring mt-5 inline-flex h-10 items-center rounded-full bg-slate-900 px-5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                  className="focus-ring sun-accent-btn mt-5 inline-flex h-10 items-center rounded-full px-5 text-xs font-semibold"
                 >
                   Back to Overview
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4">
+              <div className="space-y-4">
                 {history.map((entry) => (
                   <article
                     key={entry.id}
-                    className="bento-tile overflow-hidden rounded-[26px] p-5 sm:p-6"
+                    className="sun-glass overflow-hidden rounded-[28px] p-6"
                   >
                     <div className="flex flex-col gap-5 sm:flex-row">
                       {entry.screenshotThumbnail && (
-                        <div className="aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-[#F3F4F8] sm:w-64">
+                        <div className="aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-black/10 sm:w-64">
                           <img
                             src={entry.screenshotThumbnail}
                             alt={`Annotated screenshot for bug report ${entry.id}`}
@@ -1012,30 +1403,40 @@ export default function ExpenseDashboard() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span
-                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                               entry.status === "fixed"
-                                ? "border-[#C2EADA] bg-[#E9F7F2] text-[#0F6954]"
-                                : "border-[#F9CDD7] bg-[#FFF0F3] text-[#9E2A44]"
+                                ? "bg-[#2D7A5E]/15 text-[#2D7A5E]"
+                                : "bg-rose-500/15 text-rose-500"
                             }`}
                           >
                             {entry.status === "fixed" ? "Fixed" : "Not fixed"}
                           </span>
-                          <span className="font-mono text-slate-400">
+                          <span
+                            className="font-mono"
+                            style={{ color: "var(--sun-muted)" }}
+                          >
                             #{entry.id}
                           </span>
-                          <span className="text-slate-300">·</span>
-                          <span className="text-slate-500">{entry.timestamp}</span>
+                          <span style={{ color: "var(--sun-muted)" }}>
+                            · {entry.timestamp}
+                          </span>
                         </div>
 
-                        <p className="mt-2.5 text-sm font-bold text-slate-900">
+                        <p
+                          className="mt-2.5 font-display text-base font-semibold"
+                          style={{ color: "var(--sun-text)" }}
+                        >
                           &ldquo;{entry.note}&rdquo;
                         </p>
-                        <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        <p
+                          className="mt-1 text-xs leading-relaxed"
+                          style={{ color: "var(--sun-muted)" }}
+                        >
                           {entry.explanation}
                         </p>
 
                         {entry.diff && (
-                          <pre className="mt-3.5 overflow-x-auto rounded-2xl bg-[#141820] p-3.5 font-mono text-[11px] leading-relaxed text-slate-300">
+                          <pre className="mt-3.5 overflow-x-auto rounded-2xl bg-[#110F18] p-3.5 font-mono text-[11px] leading-relaxed text-slate-300">
                             {entry.diff.split("\n").map((line, i) => {
                               let cls = "text-slate-400";
                               if (
@@ -1049,7 +1450,7 @@ export default function ExpenseDashboard() {
                               ) {
                                 cls = "bg-rose-500/15 text-rose-300";
                               } else if (line.startsWith("@@")) {
-                                cls = "text-sky-300 font-semibold";
+                                cls = "text-amber-200 font-semibold";
                               }
                               return (
                                 <div key={i} className={`-mx-3.5 px-3.5 ${cls}`}>
@@ -1076,23 +1477,23 @@ export default function ExpenseDashboard() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-expense-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#191220]/55 p-4 backdrop-blur-md"
         >
           <form
             onSubmit={handleAddExpense}
-            className="w-full max-w-md rounded-[26px] border border-white/80 bg-white p-6 shadow-[0_32px_90px_-24px_rgba(15,23,42,0.35)] animate-pop-in"
+            className="w-full max-w-md rounded-[28px] border border-[#E8C8B4]/60 bg-[#FFF9F4] p-6 text-[#261814] shadow-2xl animate-pop-in"
           >
             <div className="mb-5 flex items-center justify-between">
               <h3
                 id="add-expense-title"
-                className="text-base font-bold text-slate-900"
+                className="font-display text-lg font-semibold"
               >
                 Add expense
               </h3>
               <button
                 type="button"
                 onClick={() => setShowAddForm(false)}
-                className="focus-ring flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                className="focus-ring flex h-8 w-8 items-center justify-center rounded-full bg-[#F5E4D6] text-[#6C4C3E] hover:bg-[#ECD3BF]"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -1102,7 +1503,7 @@ export default function ExpenseDashboard() {
               <div>
                 <label
                   htmlFor="exp-title"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  className="mb-1.5 block text-xs font-semibold text-[#5C3D31]"
                 >
                   Title
                 </label>
@@ -1113,15 +1514,15 @@ export default function ExpenseDashboard() {
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Weekend dinner"
-                  className="focus-ring h-11 w-full rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white"
+                  placeholder="e.g. Sunset cafe dinner"
+                  className="focus-ring h-11 w-full rounded-2xl border border-[#DFC3B0] bg-white px-4 text-sm text-[#261814] placeholder:text-[#A38172] focus:border-[#CC5838]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label
                     htmlFor="exp-amount"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                    className="mb-1.5 block text-xs font-semibold text-[#5C3D31]"
                   >
                     Amount (₹)
                   </label>
@@ -1133,13 +1534,13 @@ export default function ExpenseDashboard() {
                     value={newAmount}
                     onChange={(e) => setNewAmount(e.target.value)}
                     placeholder="450"
-                    className="focus-ring h-11 w-full rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 text-sm font-semibold text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-slate-400 focus:bg-white"
+                    className="focus-ring h-11 w-full rounded-2xl border border-[#DFC3B0] bg-white px-4 text-sm font-semibold tabular-nums focus:border-[#CC5838]"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="exp-category"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                    className="mb-1.5 block text-xs font-semibold text-[#5C3D31]"
                   >
                     Category
                   </label>
@@ -1149,7 +1550,7 @@ export default function ExpenseDashboard() {
                     onChange={(e) =>
                       setNewCategory(e.target.value as ExpenseCategory)
                     }
-                    className="focus-ring h-11 w-full rounded-2xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium text-slate-900 focus:border-slate-400 focus:bg-white"
+                    className="focus-ring h-11 w-full rounded-2xl border border-[#DFC3B0] bg-white px-3.5 text-sm font-medium focus:border-[#CC5838]"
                   >
                     {ALL_CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -1162,7 +1563,7 @@ export default function ExpenseDashboard() {
               <div>
                 <label
                   htmlFor="exp-date"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  className="mb-1.5 block text-xs font-semibold text-[#5C3D31]"
                 >
                   Date
                 </label>
@@ -1171,7 +1572,7 @@ export default function ExpenseDashboard() {
                   type="date"
                   value={newDate}
                   onChange={(e) => setNewDate(e.target.value)}
-                  className="focus-ring h-11 w-full rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 text-sm text-slate-900 tabular-nums focus:border-slate-400 focus:bg-white"
+                  className="focus-ring h-11 w-full rounded-2xl border border-[#DFC3B0] bg-white px-4 text-sm tabular-nums focus:border-[#CC5838]"
                 />
               </div>
             </div>
@@ -1179,13 +1580,13 @@ export default function ExpenseDashboard() {
               <button
                 type="button"
                 onClick={() => setShowAddForm(false)}
-                className="focus-ring h-10 rounded-full border border-slate-200 px-5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                className="focus-ring h-10 rounded-full border border-[#DFC3B0] px-5 text-xs font-semibold text-[#5C3D31] transition hover:bg-[#F5E4D6]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="focus-ring h-10 rounded-full bg-slate-900 px-5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                className="focus-ring h-10 rounded-full bg-[#CC5838] px-5 text-xs font-semibold text-white transition hover:bg-[#B84C2F]"
               >
                 Save expense
               </button>
@@ -1194,14 +1595,14 @@ export default function ExpenseDashboard() {
         </div>
       )}
 
-      {/* Floating Satin Pill "Report a bug" CTA */}
+      {/* Floating Scroll-Reactive "Report a bug" Pill */}
       {!activeJob && !capturedScreenshot && (
         <button
           data-exclude-capture="true"
           type="button"
           onClick={handleReportBugClick}
           disabled={isCapturing}
-          className="focus-ring fixed bottom-5 right-5 z-40 inline-flex h-12 items-center gap-2.5 rounded-full bg-slate-900 px-5 text-[13px] font-semibold text-white shadow-float transition hover:-translate-y-0.5 hover:bg-slate-800 disabled:opacity-70"
+          className="focus-ring sun-accent-btn fixed bottom-5 right-5 z-40 inline-flex h-12 items-center gap-2.5 rounded-full px-5 text-[13px] font-semibold disabled:opacity-70"
         >
           {isCapturing ? (
             <>
