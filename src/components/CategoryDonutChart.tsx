@@ -2,24 +2,25 @@
 
 import React, { useState } from "react";
 import { CategorySummary, ExpenseCategory } from "@/lib/types";
-import { CATEGORY_META } from "@/lib/data";
 import { formatMoney } from "@/lib/calc-engine";
-import CategoryIcon from "./CategoryIcon";
+import CategoryIcon, { CAT_ACCENTS } from "./CategoryIcon";
 
-interface CategoryBreakdownProps {
+interface CategoryDonutChartProps {
   categories: CategorySummary[];
   trueSubtotal: number;
+  isDark?: boolean;
 }
 
 export default function CategoryDonutChart({
   categories,
   trueSubtotal,
-}: CategoryBreakdownProps) {
+  isDark = false,
+}: CategoryDonutChartProps) {
   const [hovered, setHovered] = useState<ExpenseCategory | null>(null);
 
   const active = categories.filter((c) => c.total > 0);
-  const radius = 56;
-  const strokeWidth = 15;
+  const radius = 64;
+  const strokeWidth = 16;
   const circumference = 2 * Math.PI * radius;
   const gap = active.length > 1 ? 5 : 0;
 
@@ -38,42 +39,42 @@ export default function CategoryDonutChart({
     : null;
 
   return (
-    <div className="space-y-5">
-      {/* Crisp Pastel SVG Ring */}
-      <div className="flex items-center justify-center">
-        <div className="relative h-40 w-40">
+    <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-12">
+      {/* Donut Ring */}
+      <div className="flex justify-center md:col-span-5">
+        <div className="relative h-48 w-48">
           <svg
-            viewBox="0 0 148 148"
+            viewBox="0 0 168 168"
             className="h-full w-full -rotate-90"
             role="img"
-            aria-label="Category spend breakdown ring chart"
+            aria-label="Category spending distribution"
           >
             <circle
-              cx="74"
-              cy="74"
+              cx="84"
+              cy="84"
               r={radius}
               fill="none"
-              stroke="#EEF1F6"
+              stroke="var(--sun-track)"
               strokeWidth={strokeWidth}
             />
             {segments.map((seg) => {
-              const meta = CATEGORY_META[seg.category];
+              const color = CAT_ACCENTS[seg.category].hex;
               const isActive = hovered === seg.category;
               const isDimmed = hovered !== null && !isActive;
               return (
                 <circle
                   key={seg.category}
-                  cx="74"
-                  cy="74"
+                  cx="84"
+                  cy="84"
                   r={radius}
                   fill="none"
-                  stroke={meta.stroke}
-                  strokeWidth={isActive ? strokeWidth + 3 : strokeWidth}
+                  stroke={color}
+                  strokeWidth={isActive ? strokeWidth + 4 : strokeWidth}
                   strokeDasharray={`${seg.dashLen} ${circumference}`}
                   strokeDashoffset={seg.offset}
                   strokeLinecap="round"
                   className="transition-all duration-200"
-                  style={{ opacity: isDimmed ? 0.25 : 1, cursor: "pointer" }}
+                  style={{ opacity: isDimmed ? 0.28 : 1, cursor: "pointer" }}
                   onMouseEnter={() => setHovered(seg.category)}
                   onMouseLeave={() => setHovered(null)}
                 />
@@ -82,25 +83,34 @@ export default function CategoryDonutChart({
           </svg>
 
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="text-[11px] font-medium text-slate-400">
+            <span
+              className="text-xs font-medium"
+              style={{ color: "var(--sun-muted)" }}
+            >
               {activeRow ? activeRow.category : "Line items"}
             </span>
-            <span className="mt-0.5 text-lg font-bold tracking-tight text-slate-900 tabular-nums">
+            <span
+              className="mt-0.5 font-display text-2xl font-semibold tracking-tight tabular-nums"
+              style={{ color: "var(--sun-text)" }}
+            >
               {activeRow
                 ? formatMoney(activeRow.total)
                 : formatMoney(trueSubtotal)}
             </span>
-            <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-              {activeRow ? `${activeRow.sharePct}%` : `${active.length} categories`}
+            <span
+              className="mt-0.5 text-[11px] font-semibold tabular-nums"
+              style={{ color: "var(--sun-accent)" }}
+            >
+              {activeRow ? `${activeRow.sharePct}% share` : `${active.length} active`}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Rounded Tactile Category Rows */}
-      <div className="space-y-1.5">
+      {/* Category Rows */}
+      <div className="space-y-2 md:col-span-7">
         {categories.map((row) => {
-          const meta = CATEGORY_META[row.category];
+          const accent = CAT_ACCENTS[row.category].hex;
           const isHovered = hovered === row.category;
           return (
             <button
@@ -110,28 +120,52 @@ export default function CategoryDonutChart({
               onMouseLeave={() => setHovered(null)}
               onFocus={() => setHovered(row.category)}
               onBlur={() => setHovered(null)}
-              className={`focus-ring flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition-colors ${
-                isHovered ? "bg-[#F4F6FA]" : "hover:bg-[#F8F9FC]"
-              }`}
+              className="focus-ring flex w-full items-center gap-3.5 rounded-2xl px-3 py-2.5 text-left transition-all"
+              style={{
+                backgroundColor: isHovered
+                  ? "var(--sun-accent-soft)"
+                  : "transparent",
+              }}
             >
-              <CategoryIcon category={row.category} size="sm" />
+              <CategoryIcon category={row.category} size="sm" isDark={isDark} />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2 text-[13px]">
-                  <span className="font-semibold text-slate-800">
-                    {row.category}
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span
+                    className="font-semibold"
+                    style={{ color: "var(--sun-text)" }}
+                  >
+                    {row.category}{" "}
+                    <span
+                      className="ml-1 text-xs font-normal"
+                      style={{ color: "var(--sun-muted)" }}
+                    >
+                      ({row.count})
+                    </span>
                   </span>
-                  <span className="font-bold text-slate-900 tabular-nums">
+                  <span
+                    className="font-bold tabular-nums"
+                    style={{ color: "var(--sun-text)" }}
+                  >
                     {formatMoney(row.total)}
                   </span>
                 </div>
-                <div className="mt-1.5 flex items-center gap-2">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                <div className="mt-1.5 flex items-center gap-2.5">
+                  <div
+                    className="h-2 flex-1 overflow-hidden rounded-full"
+                    style={{ backgroundColor: "var(--sun-track)" }}
+                  >
                     <div
-                      className={`h-full rounded-full ${meta.bar} transition-all duration-300`}
-                      style={{ width: `${row.sharePct}%` }}
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${row.sharePct}%`,
+                        backgroundColor: accent,
+                      }}
                     />
                   </div>
-                  <span className="w-8 text-right text-[11px] font-medium text-slate-400 tabular-nums">
+                  <span
+                    className="w-9 text-right text-xs font-medium tabular-nums"
+                    style={{ color: "var(--sun-muted)" }}
+                  >
                     {row.sharePct}%
                   </span>
                 </div>

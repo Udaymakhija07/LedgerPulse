@@ -20,10 +20,10 @@ interface AnnotateModalProps {
 }
 
 const COLORS = [
-  { name: "Coral", value: "#E11D48" },
-  { name: "Amber", value: "#D97706" },
-  { name: "Blue", value: "#2563EB" },
-  { name: "Graphite", value: "#0F172A" },
+  { name: "Crimson", value: "#E11D48" },
+  { name: "Sunset", value: "#EA580C" },
+  { name: "Gold", value: "#D97706" },
+  { name: "Violet", value: "#7C3AED" },
 ];
 
 const QUICK_NOTES = [
@@ -233,30 +233,30 @@ export default function AnnotateModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-3 backdrop-blur-md sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#191220]/55 p-3 backdrop-blur-md sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="annotate-modal-title"
     >
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-white/80 bg-white shadow-[0_32px_90px_-24px_rgba(15,23,42,0.35)] animate-pop-in">
+      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-[#E8C8B4]/50 bg-[#FFF9F4] text-[#261814] shadow-2xl animate-pop-in">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[#EBD5C5] px-6 py-4">
           <div>
             <h2
               id="annotate-modal-title"
-              className="text-base font-bold tracking-tight text-slate-900"
+              className="font-display text-lg font-semibold tracking-tight"
             >
-              Mark the bug
+              Mark the bug on screenshot
             </h2>
-            <p className="text-xs text-slate-500">
-              Draw on the screenshot to highlight the problem, then add a short note.
+            <p className="text-xs text-[#6C4C3E]">
+              Circle or box the problem area, then tell the agent what looks off.
             </p>
           </div>
           <button
             ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-900"
+            className="focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-[#F5E4D6] text-[#6C4C3E] transition hover:bg-[#ECD3BF] hover:text-[#261814]"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -264,16 +264,16 @@ export default function AnnotateModal({
         </div>
 
         {/* Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#F8FAFC] px-6 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EBD5C5] bg-[#FAEFE5] px-6 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full bg-slate-200/70 p-0.5">
+            <div className="inline-flex rounded-full bg-[#EDD9C9] p-0.5">
               <button
                 type="button"
                 onClick={() => setTool("pen")}
                 className={`focus-ring inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
                   tool === "pen"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-[#261814] text-[#FFF9F4]"
+                    : "text-[#6C4C3E] hover:text-[#261814]"
                 }`}
               >
                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -284,8 +284,8 @@ export default function AnnotateModal({
                 onClick={() => setTool("rect")}
                 className={`focus-ring inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
                   tool === "rect"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-[#261814] text-[#FFF9F4]"
+                    : "text-[#6C4C3E] hover:text-[#261814]"
                 }`}
               >
                 <Square className="h-3.5 w-3.5" aria-hidden="true" />
@@ -293,7 +293,7 @@ export default function AnnotateModal({
               </button>
             </div>
 
-            <div className="mx-1 hidden h-5 w-px bg-slate-200 sm:block" />
+            <div className="mx-1 hidden h-5 w-px bg-[#DFC3B0] sm:block" />
 
             <div className="flex items-center gap-1.5" role="group" aria-label="Ink color">
               {COLORS.map((c) => (
@@ -303,8 +303,8 @@ export default function AnnotateModal({
                   onClick={() => setColor(c.value)}
                   className={`focus-ring h-6 w-6 rounded-full border-2 transition ${
                     color === c.value
-                      ? "scale-110 border-slate-900 shadow-sm"
-                      : "border-white ring-1 ring-slate-300"
+                      ? "scale-110 border-[#261814] shadow-sm"
+                      : "border-white ring-1 ring-[#DFC3B0]"
                   }`}
                   style={{ backgroundColor: c.value }}
                   title={c.name}
@@ -314,7 +314,7 @@ export default function AnnotateModal({
               ))}
             </div>
 
-            <div className="mx-1 hidden h-5 w-px bg-slate-200 sm:block" />
+            <div className="mx-1 hidden h-5 w-px bg-[#DFC3B0] sm:block" />
 
             <div className="flex items-center gap-1" role="group" aria-label="Brush size">
               {[3, 5, 8].map((sz) => (
@@ -324,8 +324,8 @@ export default function AnnotateModal({
                   onClick={() => setLineWidth(sz)}
                   className={`focus-ring rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                     lineWidth === sz
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
+                      ? "bg-[#261814] text-[#FFF9F4]"
+                      : "text-[#6C4C3E] hover:bg-[#EDD9C9]"
                   }`}
                 >
                   {sz === 3 ? "S" : sz === 5 ? "M" : "L"}
@@ -338,7 +338,7 @@ export default function AnnotateModal({
             <button
               type="button"
               onClick={handleUndo}
-              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-full border border-[#DFC3B0] bg-white/80 px-3 text-xs font-semibold text-[#5C3D31] transition hover:bg-white"
             >
               <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
               Undo
@@ -346,7 +346,7 @@ export default function AnnotateModal({
             <button
               type="button"
               onClick={handleClear}
-              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-full border border-[#DFC3B0] bg-white/80 px-3 text-xs font-semibold text-[#5C3D31] transition hover:bg-white"
             >
               <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
               Clear
@@ -355,11 +355,16 @@ export default function AnnotateModal({
         </div>
 
         {/* Canvas */}
-        <div className="relative flex-1 overflow-auto bg-[#ECEFF4] p-4">
-          <div className="relative mx-auto w-fit overflow-hidden rounded-2xl border border-slate-200 bg-[#F3F4F8] shadow-bento">
+        <div className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-[#2B2030] p-4">
+          {!hasMarked && (
+            <div className="mb-2.5 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-medium text-[#FFF4E8]">
+              Drag directly on the screenshot below to circle or box the issue
+            </div>
+          )}
+          <div className="relative mx-auto w-fit max-w-full overflow-hidden rounded-2xl border border-white/15 shadow-2xl">
             <canvas
               ref={baseCanvasRef}
-              className="block max-h-[44vh] w-auto max-w-full"
+              className="block h-auto max-h-[44vh] w-auto max-w-full"
             />
             <canvas
               ref={drawCanvasRef}
@@ -369,16 +374,11 @@ export default function AnnotateModal({
               onPointerLeave={handlePointerUp}
               className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
             />
-            {!hasMarked && (
-              <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-slate-900/80 px-3 py-1 text-[11px] font-medium text-white backdrop-blur">
-                Drag to circle the broken number
-              </div>
-            )}
           </div>
         </div>
 
-        {/* Note & Send */}
-        <div className="border-t border-slate-100 bg-white px-6 py-4">
+        {/* Note & Submit */}
+        <div className="border-t border-[#EBD5C5] bg-[#FFF9F4] px-6 py-4">
           <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
             {QUICK_NOTES.map((qn) => (
               <button
@@ -388,7 +388,7 @@ export default function AnnotateModal({
                   setNote(qn);
                   setError(null);
                 }}
-                className="focus-ring max-w-full truncate rounded-full bg-slate-100 px-3 py-1 text-[11px] font-medium text-slate-600 transition hover:bg-[#ECF5FF] hover:text-[#1B578F]"
+                className="focus-ring max-w-full truncate rounded-full border border-[#E6CEBC] bg-[#F7EADF] px-3 py-1 text-[11px] font-medium text-[#5C3D31] transition hover:border-[#CC5838] hover:text-[#261814]"
               >
                 {qn.length > 36 ? qn.slice(0, 36) + "…" : qn}
               </button>
@@ -399,9 +399,9 @@ export default function AnnotateModal({
             <div className="flex-1">
               <label
                 htmlFor="bug-note"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
+                className="mb-1.5 block text-xs font-semibold text-[#5C3D31]"
               >
-                Describe what&apos;s wrong
+                Short note for the agent
               </label>
               <textarea
                 ref={noteInputRef}
@@ -412,10 +412,10 @@ export default function AnnotateModal({
                   setNote(e.target.value);
                   if (error) setError(null);
                 }}
-                placeholder="e.g. Subtotal looks too high — Food expenses are counted twice."
+                placeholder="e.g. Subtotal looks too high — Food expenses seem counted twice."
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? "bug-note-error" : undefined}
-                className="focus-ring w-full resize-none rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white"
+                className="focus-ring w-full resize-none rounded-2xl border border-[#DFC3B0] bg-white px-4 py-2.5 text-sm text-[#261814] placeholder:text-[#A38172] focus:border-[#CC5838]"
               />
             </div>
 
@@ -423,7 +423,7 @@ export default function AnnotateModal({
               type="button"
               onClick={handleSend}
               disabled={isSubmitting}
-              className="focus-ring inline-flex h-[64px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              className="focus-ring inline-flex h-[64px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#CC5838] px-6 text-sm font-semibold text-[#FFF9F4] shadow-lg transition hover:bg-[#B84C2F] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Send className="h-4 w-4" aria-hidden="true" />
               {isSubmitting ? "Sending..." : "Send to Agent"}
@@ -434,7 +434,7 @@ export default function AnnotateModal({
             <div
               id="bug-note-error"
               role="alert"
-              className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-rose-600"
+              className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-[#B42318]"
             >
               <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {error}

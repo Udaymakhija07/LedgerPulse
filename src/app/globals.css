@@ -3,22 +3,38 @@
 @tailwind utilities;
 
 :root {
-  --bg-porcelain: #F3F4F8;
-  --surface-ceramic: #FFFFFF;
-  --ink: #0F172A;
-  --ink-muted: #64748B;
-  --border-soft: rgba(15, 23, 42, 0.06);
-  color-scheme: light;
+  --sky-top: rgb(253, 244, 232);
+  --sky-mid: rgb(251, 224, 198);
+  --sky-bot: rgb(244, 195, 162);
+  --sun-text: rgb(38, 24, 20);
+  --sun-muted: rgb(108, 76, 62);
+  --sun-card: rgba(255, 251, 246, 0.72);
+  --sun-card-strong: rgba(255, 251, 246, 0.88);
+  --sun-border: rgba(180, 128, 96, 0.22);
+  --sun-divider: rgba(180, 128, 96, 0.16);
+  --sun-nav: rgba(253, 244, 232, 0.78);
+  --sun-accent: rgb(204, 88, 56);
+  --sun-accent-soft: rgba(204, 88, 56, 0.13);
+  --sun-accent-text: rgb(255, 250, 245);
+  --sun-core: rgb(255, 214, 130);
+  --sun-glow: rgba(255, 152, 92, 0.58);
+  --ridge-far: rgb(224, 154, 124);
+  --ridge-near: rgb(194, 118, 94);
+  --sun-input: rgba(255, 251, 246, 0.85);
+  --sun-track: rgba(38, 24, 20, 0.1);
 }
 
 @layer base {
-  html,
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 84px;
+  }
+
   body {
-    background-color: var(--bg-porcelain);
-    color: var(--ink);
+    background-color: var(--sky-mid);
+    color: var(--sun-text);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    scroll-padding-top: 84px;
   }
 
   button,
@@ -34,48 +50,61 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Soft porcelain ambient daylight canvas */
-.bg-porcelain-canvas {
-  background-color: #F3F4F8;
-  background-image:
-    radial-gradient(ellipse 70% 45% at 20% -5%, rgba(255, 255, 255, 0.95), transparent 65%),
-    radial-gradient(ellipse 60% 45% at 85% 0%, rgba(224, 238, 255, 0.55), transparent 65%),
-    radial-gradient(ellipse 50% 40% at 50% 100%, rgba(232, 245, 240, 0.45), transparent 70%);
+.sun-glass {
+  background-color: var(--sun-card);
+  border: 1px solid var(--sun-border);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.24) inset,
+    0 18px 42px -24px rgba(24, 12, 18, 0.28);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms ease,
+    border-color 240ms ease;
 }
 
-/* Ceramic Soft-UI Bento tile */
-.bento-tile {
-  background: #FFFFFF;
-  border: 1px solid rgba(15, 23, 42, 0.055);
+.sun-glass-hover:hover {
+  transform: translateY(-2px);
   box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.95) inset,
-    0 2px 6px -1px rgba(15, 23, 42, 0.03),
-    0 14px 32px -18px rgba(15, 23, 42, 0.12);
-  transition: box-shadow 220ms ease, border-color 220ms ease, transform 220ms ease;
+    0 1px 0 0 rgba(255, 255, 255, 0.32) inset,
+    0 24px 52px -22px rgba(24, 12, 18, 0.36);
 }
 
-.bento-tile-hover:hover {
-  border-color: rgba(15, 23, 42, 0.1);
-  box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 1) inset,
-    0 4px 12px -2px rgba(15, 23, 42, 0.05),
-    0 20px 42px -18px rgba(15, 23, 42, 0.16);
+.sun-nav-bar {
+  background-color: var(--sun-nav);
+  border-bottom: 1px solid var(--sun-divider);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 
-/* Satin Titanium Apple-Card inspired hero tile */
-.titanium-card {
-  background:
-    radial-gradient(120% 90% at 15% 0%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 38%, transparent 60%),
-    radial-gradient(90% 80% at 95% 100%, rgba(56, 189, 248, 0.14) 0%, transparent 55%),
-    linear-gradient(145deg, #212836 0%, #151A24 52%, #0F131A 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.16) inset,
-    0 22px 48px -22px rgba(15, 23, 42, 0.58);
+.sun-accent-btn {
+  background-color: var(--sun-accent);
+  color: var(--sun-accent-text);
+  box-shadow: 0 10px 24px -10px var(--sun-glow);
+  transition: transform 180ms ease, filter 180ms ease, box-shadow 180ms ease;
+}
+
+.sun-accent-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
 }
 
 .focus-ring {
-  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F3F4F8];
+  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2;
+  --tw-ring-color: var(--sun-accent);
+}
+
+/* Smooth scroll-reveal utility */
+.reveal-card {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 650ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-card.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -87,11 +116,15 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  .reveal-card {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -99,10 +132,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.16);
+  background: rgba(140, 100, 95, 0.35);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.28);
+  background: rgba(140, 100, 95, 0.55);
 }

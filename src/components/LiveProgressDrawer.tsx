@@ -51,12 +51,12 @@ export default function LiveProgressDrawer({
 
   const badgeStyle =
     status === "waiting"
-      ? "bg-[#FFF4E8] text-[#9A5410] border-[#FADBB8]"
+      ? "bg-[#FDE9D2] text-[#8E4A16] border-[#F0C89E]"
       : status === "working"
-        ? "bg-[#ECF5FF] text-[#1B578F] border-[#CBE1FC]"
+        ? "bg-[#E7EFF9] text-[#285282] border-[#C5D8F0]"
         : status === "fixed"
-          ? "bg-[#E9F7F2] text-[#0F6954] border-[#C2EADA]"
-          : "bg-[#FFF0F3] text-[#9E2A44] border-[#F9CDD7]";
+          ? "bg-[#E0F2EA] text-[#1A5D46] border-[#B4DAC8]"
+          : "bg-[#FCE8E8] text-[#8F2828] border-[#EDBFBF]";
 
   const statusLabel =
     status === "waiting"
@@ -74,41 +74,31 @@ export default function LiveProgressDrawer({
     <aside
       aria-live="polite"
       aria-label="Agent progress"
-      className="fixed bottom-5 right-5 z-50 w-[calc(100vw-2.5rem)] max-w-md overflow-hidden rounded-[24px] border border-slate-200/80 bg-white shadow-[0_24px_64px_-16px_rgba(15,23,42,0.28)] animate-pop-in"
+      className="fixed bottom-5 right-5 z-50 w-[calc(100vw-2.5rem)] max-w-md overflow-hidden rounded-[24px] border border-[#E6C9B7]/70 bg-[#1B1726]/95 text-[#F6ECE4] shadow-2xl backdrop-blur-2xl animate-pop-in"
     >
       {/* Header */}
-      <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
+      <div className="flex items-start justify-between border-b border-white/10 px-5 py-4">
         <div className="flex items-center gap-3">
-          <div
-            className={`flex h-10 w-10 items-center justify-center rounded-2xl border ${
-              status === "fixed"
-                ? "border-[#C2EADA] bg-[#E9F7F2] text-[#0F6954]"
-                : status === "not_fixed"
-                  ? "border-[#F9CDD7] bg-[#FFF0F3] text-[#9E2A44]"
-                  : status === "waiting"
-                    ? "border-[#FADBB8] bg-[#FFF4E8] text-[#9A5410]"
-                    : "border-[#CBE1FC] bg-[#ECF5FF] text-[#1B578F]"
-            }`}
-          >
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/10 text-[#F4A270]">
             {status === "waiting" && <Clock className="h-4 w-4" aria-hidden="true" />}
             {status === "working" && (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             )}
-            {status === "fixed" && <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />}
-            {status === "not_fixed" && <XCircle className="h-4 w-4" aria-hidden="true" />}
+            {status === "fixed" && <Check className="h-4 w-4 text-[#7DD3B0]" strokeWidth={2.5} aria-hidden="true" />}
+            {status === "not_fixed" && <XCircle className="h-4 w-4 text-rose-300" aria-hidden="true" />}
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-slate-900">
+              <span className="font-display text-sm font-semibold text-white">
                 Bug Agent
               </span>
               <span
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badgeStyle}`}
+                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${badgeStyle}`}
               >
                 {statusLabel}
               </span>
             </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#C8B9C2]">
               <span className="font-mono">#{jobId}</span>
               <span aria-hidden="true">·</span>
               <span>
@@ -123,8 +113,8 @@ export default function LiveProgressDrawer({
           <button
             type="button"
             onClick={onDismiss}
-            className="focus-ring flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-900"
-            aria-label="Close progress panel"
+            className="focus-ring flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-[#C8B9C2] transition hover:bg-white/20 hover:text-white"
+            aria-label="Close progress drawer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -132,7 +122,7 @@ export default function LiveProgressDrawer({
       </div>
 
       {/* Stepper */}
-      <div className="grid grid-cols-3 gap-2.5 border-b border-slate-100 px-5 py-3.5">
+      <div className="grid grid-cols-3 gap-2.5 border-b border-white/10 px-5 py-3.5">
         {STEPS.map((step, idx) => {
           const isComplete =
             idx < stepIndex || status === "fixed" || status === "not_fixed";
@@ -145,23 +135,23 @@ export default function LiveProgressDrawer({
               <div
                 className={`h-1.5 w-full rounded-full transition-all duration-300 ${
                   isFailed
-                    ? "bg-[#EE728E]"
+                    ? "bg-rose-400"
                     : isComplete
-                      ? "bg-[#38B897]"
+                      ? "bg-[#7DD3B0]"
                       : isActive
-                        ? "bg-[#5B9FEF] animate-pulse"
-                        : "bg-slate-100"
+                        ? "bg-[#F4A270] animate-pulse"
+                        : "bg-white/10"
                 }`}
               />
               <span
                 className={`text-[11px] font-semibold ${
                   isFailed
-                    ? "text-[#9E2A44]"
+                    ? "text-rose-300"
                     : isComplete
-                      ? "text-[#0F6954]"
+                      ? "text-[#A6E3CD]"
                       : isActive
-                        ? "text-[#1B578F]"
-                        : "text-slate-400"
+                        ? "text-[#F9C79B]"
+                        : "text-white/40"
                 }`}
               >
                 {idx === 2 && status === "fixed"
@@ -177,10 +167,10 @@ export default function LiveProgressDrawer({
 
       {/* Body */}
       <div className="max-h-72 space-y-3 overflow-y-auto px-5 py-4">
-        <div className="space-y-2 rounded-2xl bg-[#F6F8FB] p-3.5">
+        <div className="space-y-1.5 rounded-2xl bg-black/25 p-3.5">
           {stageLog.map((line, i) => (
-            <div key={i} className="flex items-start gap-2.5 text-xs text-slate-600">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" aria-hidden="true" />
+            <div key={i} className="flex items-start gap-2.5 text-xs text-[#E4D8D2]">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#F4A270]" aria-hidden="true" />
               <span className="leading-relaxed">{line}</span>
             </div>
           ))}
@@ -190,26 +180,26 @@ export default function LiveProgressDrawer({
           <div
             className={`rounded-2xl border p-3.5 text-xs leading-relaxed ${
               status === "fixed"
-                ? "border-[#C2EADA] bg-[#E9F7F2] text-[#0D4A3B]"
-                : "border-[#F9CDD7] bg-[#FFF0F3] text-[#7A1D33]"
+                ? "border-[#7DD3B0]/30 bg-[#7DD3B0]/12 text-[#E5F7EF]"
+                : "border-rose-300/30 bg-rose-400/12 text-rose-100"
             }`}
           >
-            <div className="mb-1 text-[11px] font-bold opacity-80">
-              Explanation
+            <div className="mb-1 text-[10px] font-bold uppercase tracking-wider opacity-80">
+              Agent Explanation
             </div>
             <p>{explanation}</p>
           </div>
         )}
 
         {diff && (
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[#141820]">
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0D0B14]">
             <button
               type="button"
               onClick={() => setShowDiff((v) => !v)}
-              className="focus-ring flex w-full items-center justify-between bg-[#1B212D] px-3.5 py-2 text-[11px] font-medium text-slate-300 transition hover:bg-[#222A38]"
+              className="focus-ring flex w-full items-center justify-between bg-white/[0.06] px-3.5 py-2 text-[11px] font-medium text-[#E4D8D2] transition hover:bg-white/10"
             >
               <span className="inline-flex items-center gap-1.5 font-mono">
-                <FileCode2 className="h-3.5 w-3.5 text-[#38B897]" aria-hidden="true" />
+                <FileCode2 className="h-3.5 w-3.5 text-[#F4A270]" aria-hidden="true" />
                 {targetFile ?? "src/lib/calc-engine.ts"}
               </span>
               {showDiff ? (
@@ -233,7 +223,7 @@ export default function LiveProgressDrawer({
                   ) {
                     cls = "bg-rose-500/15 text-rose-300";
                   } else if (line.startsWith("@@")) {
-                    cls = "text-sky-300 font-semibold";
+                    cls = "text-amber-200 font-semibold";
                   }
                   return (
                     <div key={i} className={`-mx-3.5 px-3.5 ${cls}`}>
@@ -249,24 +239,24 @@ export default function LiveProgressDrawer({
 
       {/* Reload Bar */}
       {status === "fixed" && (
-        <div className="border-t border-[#C2EADA] bg-[#E9F7F2]">
-          <div className="h-1 w-full bg-[#D3EFE4]">
+        <div className="border-t border-[#7DD3B0]/20 bg-[#7DD3B0]/12">
+          <div className="h-1 w-full bg-black/20">
             <div
-              className="h-full bg-[#38B897] transition-all duration-1000 ease-linear"
+              className="h-full bg-[#7DD3B0] transition-all duration-1000 ease-linear"
               style={{ width: `${countdownPct}%` }}
             />
           </div>
           <div className="flex items-center justify-between px-5 py-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#0F6954] tabular-nums">
-              <RotateCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#D6F5E8] tabular-nums">
+              <RotateCw className="h-3.5 w-3.5 animate-spin text-[#7DD3B0]" aria-hidden="true" />
               {reloadCountdown !== null && reloadCountdown > 0
                 ? `Reloading in ${reloadCountdown}s…`
-                : "Reloading now…"}
+                : "Reloading…"}
             </div>
             <button
               type="button"
               onClick={onReloadNow}
-              className="focus-ring rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+              className="focus-ring rounded-full bg-[#F4A270] px-3.5 py-1.5 text-xs font-bold text-[#1E141A] transition hover:brightness-110"
             >
               Reload now
             </button>
